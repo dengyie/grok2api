@@ -197,6 +197,12 @@ func (s *Service) executeImage(
 	quotaMode := s.providers.QuotaMode(route.Provider, route.UpstreamModel)
 	quotaRefreshGroup := s.providers.QuotaRefreshGroup(route.Provider, route.UpstreamModel)
 	attemptPolicy := newRoutingAttemptPolicy(int(s.maxAttempts.Load()))
+	// 全池额度快断（与 CreateVideo 同层）：没有任何 fresh-available 且没有
+	// unknown 账号时，秒级 429 并给出恢复 ETA，不再逐账号烧图像请求。
+	if guardErr := s.guardMediaPoolQuota(ctx); guardErr != nil {
+		writeFailureAudit(http.StatusTooManyRequests, "pool_quota_exhausted", nil)
+		return nil, guardErr
+	}
 	excluded := make(map[uint64]bool)
 	selection := preselectedSession
 	var lease *accountLease
