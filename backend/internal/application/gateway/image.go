@@ -199,9 +199,14 @@ func (s *Service) executeImage(
 	attemptPolicy := newRoutingAttemptPolicy(int(s.maxAttempts.Load()))
 	// 全池额度快断（与 CreateVideo 同层）：没有任何 fresh-available 且没有
 	// unknown 账号时，秒级 429 并给出恢复 ETA，不再逐账号烧图像请求。
+	// 包装成 UpstreamFailure 以复用 handler 的 pool_quota_exhausted 透传通道。
 	if guardErr := s.guardMediaPoolQuota(ctx); guardErr != nil {
 		writeFailureAudit(http.StatusTooManyRequests, "pool_quota_exhausted", nil)
-		return nil, guardErr
+		return nil, &UpstreamFailure{
+			HTTPStatus: http.StatusTooManyRequests, Code: "pool_quota_exhausted",
+			PublicMessage: guardErr.Error(), QuotaExhausted: true,
+			Fingerprint: "pool_quota_exhausted", Cause: guardErr,
+		}
 	}
 	excluded := make(map[uint64]bool)
 	selection := preselectedSession
